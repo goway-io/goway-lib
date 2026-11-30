@@ -4,7 +4,8 @@ Every service checks the caller's own access token (`Authorization: Bearer`); th
 decides nothing (ADR-010). The check enforces the two staleness rules too (role rv, per-user revocation) against
 Redis, failing OPEN: Redis is never a hard auth dependency.
 
-Access tokens are HS256 JWTs: sub, org, role, rid, rv, iat, exp.
+Access tokens are HS256 JWTs: sub, org, role, rid, rv, iat, exp, and sid, the session the token was minted for. `sid`
+decides nothing here; it tells auth which session is the caller's own.
 """
 
 import hmac
@@ -41,6 +42,7 @@ class Actor:
     role_id: uuid.UUID | None
     rv: int
     iat: int
+    sid: uuid.UUID | None = None
 
 
 _jwt_secret: str = ""
@@ -53,7 +55,15 @@ def configure_auth(*, jwt_secret: str, staleness_redis: Redis | None = None) -> 
     _staleness_redis = staleness_redis
 
 
-def mint_access_token(*, user_id: uuid.UUID, org_id: uuid.UUID, role: str, role_id: uuid.UUID, rv: int) -> str:
+def mint_access_token(
+    *,
+    user_id: uuid.UUID,
+    org_id: uuid.UUID,
+    role: str,
+    role_id: uuid.UUID,
+    rv: int,
+    sid: uuid.UUID | None = None,
+) -> str:
     now = unix_ts()
     payload = {
         "sub": str(user_id),
@@ -63,6 +73,7 @@ def mint_access_token(*, user_id: uuid.UUID, org_id: uuid.UUID, role: str, role_
         "rv": rv,
         "iat": now,
         "exp": now + ACCESS_TOKEN_TTL_SECONDS,
+        **({"sid": str(sid)} if sid is not None else {}),
     }
     return jwt.encode(payload, _jwt_secret, algorithm="HS256")
 
@@ -74,7 +85,7 @@ def _invalid_token() -> Unauthorized:
 def _actor_from_claims(claims: dict) -> Actor:
     """A correctly signed token with missing or malformed claims is as invalid as a forged one."""
     try:
-        rid = claims.get("rid")
+        rid, sid = claims.get("rid"), claims.get("sid")
         return Actor(
             user_id=uuid.UUID(claims["sub"]),
             org_id=uuid.UUID(claims["org"]),
@@ -82,6 +93,7 @@ def _actor_from_claims(claims: dict) -> Actor:
             role_id=uuid.UUID(rid) if rid else None,
             rv=int(claims.get("rv", 0)),
             iat=int(claims["iat"]),
+            sid=uuid.UUID(sid) if sid else None,
         )
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
         raise _invalid_token() from exc

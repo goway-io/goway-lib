@@ -1,5 +1,6 @@
 import uuid
 
+import jwt
 import pytest
 
 from goway_lib.auth import (
@@ -48,6 +49,22 @@ def test_token_roundtrip():
         role_id,
         3,
     )
+
+
+def test_a_token_names_the_session_it_was_minted_for():
+    configure_auth(jwt_secret=SECRET)
+    claims = {"user_id": uuid.uuid7(), "org_id": uuid.uuid7(), "role": "carrier", "role_id": uuid.uuid7(), "rv": 1}
+    session_id = uuid.uuid7()
+    assert verify_access_token(mint_access_token(**claims, sid=session_id)).sid == session_id
+    assert verify_access_token(mint_access_token(**claims)).sid is None, "one minted before sessions were named"
+
+
+def test_a_session_that_is_no_id_makes_the_token_invalid():
+    configure_auth(jwt_secret=SECRET)
+    now = unix_ts()
+    claims = {"sub": str(uuid.uuid7()), "org": str(uuid.uuid7()), "role": "carrier", "iat": now, "exp": now + 60}
+    with pytest.raises(Unauthorized):
+        verify_access_token(jwt.encode({**claims, "sid": "mine"}, SECRET, algorithm="HS256"))
 
 
 def test_bad_token_rejected():
