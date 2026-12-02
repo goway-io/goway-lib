@@ -19,10 +19,6 @@ def make_engine(
     pool_recycle: int = 1800,
     application_name: str | None = None,
 ) -> AsyncEngine:
-    """One pool per process with a fixed budget. LIFO checkout keeps a quiet process on one or two connections,
-    so the rest sit idle long enough for the server's idle timeout to close them; pre-ping and recycling replace a
-    connection the server dropped before a query sees it. On Postgres the connection carries `application_name`,
-    so `pg_stat_activity` says which process holds which connection."""
     options: dict = {"echo": echo, "pool_pre_ping": True}
     if not database_url.startswith("sqlite"):
         options.update(
@@ -38,7 +34,6 @@ def make_engine(
 
 
 def engine_from_settings(settings, *, role: str = "api", echo: bool = False) -> AsyncEngine:
-    """The process's engine from its settings: an API process gets the larger share, a worker the smaller."""
     worker = role == "worker"
     return make_engine(
         settings.DATABASE_URL,
