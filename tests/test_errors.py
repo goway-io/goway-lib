@@ -109,3 +109,34 @@ def test_webhooks_callbacks_and_a_model_called_validation_error_survive_the_rewr
     assert "HTTPValidationError" not in text
     assert "ValidationError" in schema["components"]["schemas"]
     assert set(schema["webhooks"]["load-booked"]["post"]["responses"]["422"]["content"]) == {"application/problem+json"}
+
+
+def test_server_side_problems_are_logged_with_their_cause(caplog):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from goway_lib.errors import UpstreamUnavailable
+    from goway_lib.handlers import install_handlers
+
+    app = FastAPI()
+    install_handlers(app)
+
+    @app.get("/down")
+    async def down():
+        try:
+            raise ConnectionResetError("peer closed")
+        except ConnectionResetError as exc:
+            raise UpstreamUnavailable("Auth Service is unreachable") from exc
+
+    @app.get("/missing")
+    async def missing():
+        raise NotFound("no such load", params={"resource": "load"})
+
+    client = TestClient(app)
+    with caplog.at_level("ERROR", logger="goway_lib.handlers"):
+        assert client.get("/missing").status_code == 404
+        assert caplog.records == []
+        assert client.get("/down").status_code == 502
+    [record] = caplog.records
+    assert "UPSTREAM_UNAVAILABLE on GET /down" in record.getMessage()
+    assert isinstance(record.exc_info[1].__cause__, ConnectionResetError)

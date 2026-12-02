@@ -95,6 +95,12 @@ class UpstreamUnavailable(Problem):
     title = "Upstream service unavailable"
 
 
+class UpstreamTimeout(UpstreamUnavailable):
+    status = 504
+    code = "UPSTREAM_TIMEOUT"
+    title = "Upstream service timed out"
+
+
 class FieldTooLong(BadRequest):
     code = "FIELD_TOO_LONG"
     title = "Field exceeds maximum length"

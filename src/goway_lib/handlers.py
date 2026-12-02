@@ -82,6 +82,8 @@ def install_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Problem)
     async def handle_problem(request: Request, exc: Problem) -> JSONResponse:
+        if exc.status >= 500:
+            logger.error("%s on %s %s: %s", exc.code, request.method, request.url.path, exc, exc_info=exc)
         return problem_response(request, exc)
 
     @app.exception_handler(RequestValidationError)

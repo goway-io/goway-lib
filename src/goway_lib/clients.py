@@ -5,7 +5,9 @@ import httpx
 from goway_lib.errors import UpstreamUnavailable
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=2.0, read=8.0, write=8.0, pool=2.0)
-DEFAULT_LIMITS = httpx.Limits(max_keepalive_connections=20, max_connections=100)
+# Uvicorn closes an idle keep-alive connection after 5 s. A client that keeps it as long reuses it just as the server
+# closes it, and the request fails with "Server disconnected"; dropping it at 2 s leaves a margin.
+DEFAULT_LIMITS = httpx.Limits(max_keepalive_connections=20, max_connections=100, keepalive_expiry=2.0)
 
 
 class InternalClient:
