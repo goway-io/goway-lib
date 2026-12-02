@@ -3,6 +3,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from opentelemetry import propagate
 from sqlalchemy import JSON, Index, Integer, String, Text, delete, event, func, select, update
@@ -48,10 +49,19 @@ class ProcessedEvent(BaseModel):
     subject: Mapped[str] = mapped_column(String(120))
 
 
+class Staged(NamedTuple):
+    """What the fast path sends, kept apart from the row: after the commit the row may be expired (runtime settings
+    expire the whole session), and reloading it inside `after_commit` fails the commit that already happened."""
+
+    id: uuid.UUID
+    subject: str
+    payload: dict
+
+
 def publish_event(db: AsyncSession, subject: str, payload: dict) -> OutboxEvent:
-    row = OutboxEvent(subject=subject, payload=payload, status="pending")
+    row = OutboxEvent(id=uuid.uuid7(), subject=subject, payload=payload, status="pending")
     db.add(row)
-    db.sync_session.info.setdefault(_STAGED_KEY, []).append(row)
+    db.sync_session.info.setdefault(_STAGED_KEY, []).append(Staged(row.id, subject, payload))
     return row
 
 
@@ -92,7 +102,7 @@ async def _publish_one(session_factory: async_sessionmaker, event_id: uuid.UUID,
         logger.exception("outbox mark-published failed for %s (relay will republish)", event_id)
 
 
-def _released(session: Session) -> list[OutboxEvent]:
+def _released(session: Session) -> list[Staged]:
     """The events a commit lets go of. Releasing a savepoint fires `after_commit` too, while the transaction around
     it can still roll back, so only the outermost commit lets them go."""
     if session.in_nested_transaction():
@@ -119,8 +129,8 @@ def register_outbox_listeners(session_factory: async_sessionmaker) -> None:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        for row in staged:
-            task = loop.create_task(_publish_one(session_factory, row.id, row.subject, row.payload))
+        for item in staged:
+            task = loop.create_task(_publish_one(session_factory, item.id, item.subject, item.payload))
             _INFLIGHT.add(task)
             task.add_done_callback(_INFLIGHT.discard)
 

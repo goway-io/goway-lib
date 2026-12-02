@@ -78,3 +78,13 @@ async def test_the_backlog_gauge_reads_what_waits_and_what_gave_up(maker):
         await session.commit()
     assert await read_backlog(maker) == {"pending": 2, "dead": 1}
     assert metrics.OUTBOX_BACKLOG == {"pending": 2, "dead": 1}
+
+
+async def test_a_commit_lets_go_of_events_whose_rows_were_expired_before_it(maker, released):
+    """Runtime settings expire the whole session after their flush; the commit after it must not reload a row."""
+    async with maker() as db:
+        publish_event(db, "haul.completed", {"booking_id": "b1"})
+        await db.flush()
+        db.expire_all()
+        await db.commit()
+    assert released == ["haul.completed"]
