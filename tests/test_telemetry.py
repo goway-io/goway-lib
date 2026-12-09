@@ -2,8 +2,8 @@ import logging
 
 import httpx
 import sentry_sdk
-from opentelemetry.sdk._logs import LoggerProvider
-from opentelemetry.sdk._logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter, LogRecordExportResult, SimpleLogRecordProcessor
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -160,6 +160,15 @@ def test_a_log_record_bound_for_the_collector_is_scrubbed():
     (record,) = exporter.get_finished_logs()
     assert record.log_record.body == f"booking for {FILTERED} at {FILTERED}"
     assert record.log_record.attributes["pickup_address"] == FILTERED
+
+
+def test_shutdown_still_reaches_the_processors_after_the_scrubber():
+    exporter = InMemoryLogRecordExporter()
+    provider = LoggerProvider()
+    provider.add_log_record_processor(ScrubLogProcessor())
+    provider.add_log_record_processor(SimpleLogRecordProcessor(exporter))
+    provider.shutdown()
+    assert exporter.export([]) is LogRecordExportResult.FAILURE
 
 
 def test_a_console_sms_and_the_exporters_own_failures_stay_local():
