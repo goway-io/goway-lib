@@ -20,7 +20,7 @@ dependencies = [
     "pydantic-settings>=2.15.0",
     "pyjwt>=2.14.0",
     "redis>=8.1.0",
-    "sentry-sdk>=2.77.0,<3",
+    "sentry-sdk>=2.77.0,<4",
     "sqlalchemy[asyncio]>=2.0.52",
 ]
 
