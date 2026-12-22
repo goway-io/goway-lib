@@ -143,6 +143,17 @@ async def current_actor(request: Request) -> Actor:
 CurrentActor = Annotated[Actor, Depends(current_actor)]
 
 
+async def optional_actor(request: Request) -> Actor | None:
+    """The caller, or None for one who sent no credentials at all. Credentials that were sent but do not hold are
+    still refused: an app whose session ended must learn it, not carry on as a guest."""
+    if "authorization" not in request.headers:
+        return None
+    return await current_actor(request)
+
+
+MaybeActor = Annotated[Actor | None, Depends(optional_actor)]
+
+
 class Requires:
     def __init__(self, role: str | None = None, *, any_of: tuple[str, ...] = ()):
         self.allowed = any_of or ((role,) if role else ())

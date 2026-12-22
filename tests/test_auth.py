@@ -2,12 +2,14 @@ import uuid
 
 import jwt
 import pytest
+from starlette.requests import Request
 
 from goway_lib.auth import (
     Actor,
     configure_auth,
     enforce_staleness,
     mint_access_token,
+    optional_actor,
     role_version_key,
     user_revocation_key,
     verify_access_token,
@@ -98,3 +100,23 @@ async def test_staleness_fails_open():
     configure_auth(jwt_secret=SECRET, staleness_redis=BrokenRedis())
     await enforce_staleness(make_actor(uuid.uuid7()))
     configure_auth(jwt_secret=SECRET)
+
+
+def request_with(**headers):
+    raw = [(key.encode(), value.encode()) for key, value in headers.items()]
+    return Request({"type": "http", "method": "GET", "path": "/", "headers": raw})
+
+
+async def test_a_caller_without_credentials_is_nobody_and_a_signed_in_one_is_known():
+    configure_auth(jwt_secret=SECRET)
+    user_id = uuid.uuid7()
+    token = mint_access_token(user_id=user_id, org_id=uuid.uuid7(), role="shipper", role_id=uuid.uuid7(), rv=1)
+    assert await optional_actor(request_with()) is None
+    assert (await optional_actor(request_with(authorization=f"Bearer {token}"))).user_id == user_id
+
+
+@pytest.mark.parametrize("credentials", ["Bearer not-a-token", "Bearer ", "Basic abc", ""])
+async def test_credentials_that_do_not_hold_never_make_a_guest(credentials):
+    configure_auth(jwt_secret=SECRET)
+    with pytest.raises(Unauthorized):
+        await optional_actor(request_with(authorization=credentials))
