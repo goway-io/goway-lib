@@ -5,6 +5,8 @@ import logging
 import signal
 from collections.abc import Awaitable, Callable
 
+from goway_lib.heap import freeze_startup_heap
+
 logger = logging.getLogger(__name__)
 
 
@@ -29,6 +31,7 @@ def run_worker(main: Callable[[], Awaitable[None]], *, shutdown: Callable[[], Aw
                 except Exception:
                     logger.exception("worker shutdown failed")
 
+    freeze_startup_heap()
     asyncio.run(runner())
 
 
